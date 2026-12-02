@@ -1,0 +1,224 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL") // A variável no seu .env precisa se chamar DATABASE_URL
+}
+
+// ════════════════════════════════════════════════════════════
+// AUTENTICAÇÃO E USUÁRIOS
+// ════════════════════════════════════════════════════════════
+
+enum PerfilUsuario {
+  ADMIN
+  GUIA
+}
+
+model Usuario {
+  id            String         @id @default(uuid())
+  nome          String
+  email         String         @unique
+  senhaHash     String
+  perfil        PerfilUsuario  @default(ADMIN)
+  ativo         Boolean        @default(true)
+  guiaId        String?        @unique
+  guia          Guia?          @relation(fields: [guiaId], references: [id])
+  refreshTokens RefreshToken[]
+  logs          LogAuditoria[]
+  vouchersUsados Voucher[]     
+  criadoEm      DateTime       @default(now())
+  atualizadoEm  DateTime       @updatedAt
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  usuarioId String
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  expiraEm  DateTime
+  revogado  Boolean  @default(false)
+  criadoEm  DateTime @default(now())
+}
+
+model LogAuditoria {
+  id         String   @id @default(uuid())
+  usuarioId  String?
+  usuario    Usuario? @relation(fields: [usuarioId], references: [id])
+  acao       String
+  entidade   String
+  entidadeId String?
+  detalhes   Json?
+  ip         String?
+  criadoEm   DateTime @default(now())
+}
+
+// ════════════════════════════════════════════════════════════
+// CONTEÚDO COMERCIAL (DESTINOS, PACOTES, PARCEIROS)
+// ════════════════════════════════════════════════════════════
+
+model Destino {
+  id        String   @id @default(uuid())
+  nome      String
+  descricao String?
+  ativo     Boolean  @default(true)
+  pacotes   Pacote[]
+  criadoEm  DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+}
+
+model Pacote {
+  id            String   @id @default(uuid())
+  nome          String
+  descricao     String?
+  preco         Decimal  @db.Decimal(10, 2)
+  vagasMaximas  Int
+  publicado     Boolean  @default(false)
+  destinos      Destino[]
+  saidas        SaidaOperacional[]
+  criadoEm      DateTime @default(now())
+  atualizadoEm  DateTime @updatedAt
+}
+
+model Parceiro {
+  id        String   @id @default(uuid())
+  nome      String
+  slug      String   @unique
+  descricao String?
+  imagemUrl String?
+  ativo     Boolean  @default(true)
+  destaque  Boolean  @default(false)
+  ordem     Int      @default(0)
+  criadoEm  DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+}
+
+// ════════════════════════════════════════════════════════════
+// OPERAÇÃO TURÍSTICA (TURISTAS, RESERVAS, PAGAMENTOS)
+// ════════════════════════════════════════════════════════════
+
+model Turista {
+  id          String    @id @default(uuid())
+  nome        String
+  email       String
+  telefone    String?
+  documento   String?   // CPF/RG - Proteger no controller (LGPD)
+  restricoesMedicas String? // Proteger no controller (LGPD)
+  reservas    Reserva[]
+  criadoEm    DateTime  @default(now())
+  atualizadoEm DateTime @updatedAt
+}
+
+enum StatusReserva {
+  PENDENTE
+  AGUARDANDO_PAGAMENTO
+  CONFIRMADA
+  CANCELADA
+  REEMBOLSADA
+}
+
+model Reserva {
+  id                    String        @id @default(uuid())
+  turistaId             String
+  turista               Turista       @relation(fields: [turistaId], references: [id])
+  saidaId               String
+  saida                 SaidaOperacional @relation(fields: [saidaId], references: [id])
+  quantidadePassageiros Int
+  tokenConsulta         String        @unique @default(uuid())
+  status                StatusReserva @default(PENDENTE)
+  pagamentos            Pagamento[]
+  voucher               Voucher?
+  criadoEm              DateTime      @default(now())
+  atualizadoEm          DateTime      @updatedAt
+}
+
+model Pagamento {
+  id           String   @id @default(uuid())
+  reservaId    String
+  reserva      Reserva  @relation(fields: [reservaId], references: [id])
+  gatewayId    String   @unique
+  valor        Decimal  @db.Decimal(10, 2)
+  status       String
+  metodo       String
+  payload      Json?
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+}
+
+model Voucher {
+  id         String   @id @default(uuid())
+  codigo     String   @unique
+  reservaId  String   @unique
+  reserva    Reserva  @relation(fields: [reservaId], references: [id])
+  usadoEm    DateTime?
+  usadoPorId String?
+  usadoPor   Usuario? @relation(fields: [usadoPorId], references: [id])
+  criadoEm   DateTime @default(now())
+}
+
+// ════════════════════════════════════════════════════════════
+// LOGÍSTICA (SAÍDAS, GUIAS, VEÍCULOS)
+// ════════════════════════════════════════════════════════════
+
+enum StatusSaida {
+  AGENDADA
+  EM_ANDAMENTO
+  CONCLUIDA
+  CANCELADA
+}
+
+model Guia {
+  id            String   @id @default(uuid())
+  nome          String
+  cpf           String?  @unique
+  telefone      String?
+  ativo         Boolean  @default(true)
+  usuario       Usuario?
+  saidas        SaidaOperacional[]
+  criadoEm      DateTime @default(now())
+  atualizadoEm  DateTime @updatedAt
+}
+
+model Veiculo {
+  id        String   @id @default(uuid())
+  modelo    String
+  placa     String   @unique
+  capacidade Int
+  ativo     Boolean  @default(true)
+  saidas    SaidaOperacional[]
+  criadoEm  DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+}
+
+model SaidaOperacional {
+  id        String      @id @default(uuid())
+  pacoteId  String
+  pacote    Pacote      @relation(fields: [pacoteId], references: [id])
+  guiaId    String?
+  guia      Guia?       @relation(fields: [guiaId], references: [id])
+  veiculoId String?
+  veiculo   Veiculo?    @relation(fields: [veiculoId], references: [id])
+  inicio    DateTime
+  fim       DateTime
+  status    StatusSaida @default(AGENDADA)
+  reservas  Reserva[]
+  criadoEm  DateTime    @default(now())
+  atualizadoEm DateTime @updatedAt
+}
+
+// ════════════════════════════════════════════════════════════
+// FINANCEIRO
+// ════════════════════════════════════════════════════════════
+
+model Transacao {
+  id        String   @id @default(uuid())
+  tipo      String   // "RECEITA" ou "DESPESA"
+  valor     Decimal  @db.Decimal(10, 2)
+  descricao String
+  data      DateTime @default(now())
+  criadoEm  DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+}
